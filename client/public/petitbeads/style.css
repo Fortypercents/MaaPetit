@@ -39,7 +39,10 @@ input {
 }
 button,
 label:has(input[type='radio']),
-.toggle {
+.toggle,
+#orbit label {
+  -webkit-user-select: none;
+  user-select: none;
   cursor: pointer;
 }
 button {
@@ -97,7 +100,8 @@ svg {
 header {
   background: transparent;
 }
-[data-scrolled] header {
+[data-scrolled] header,
+[data-desktop]:has(#viewer.expanded) header {
   background: color-mix(in srgb, var(--inset) 76%, transparent);
   backdrop-filter: blur(16px) saturate(130%);
   box-shadow: 0 1px var(--line);
@@ -309,6 +313,32 @@ button.upload:hover {
   width: 15px;
   height: 15px;
 }
+#sizeInfo {
+  position: relative;
+  cursor: help;
+}
+#sizeTip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  text-align: left;
+  line-height: 1.7;
+  pointer-events: none;
+  visibility: hidden;
+  z-index: 5;
+}
+#sizeInfo:is(:hover, :focus-visible) #sizeTip {
+  visibility: visible;
+}
 .sizes {
   gap: 10px;
   color: var(--muted);
@@ -439,12 +469,13 @@ input::-webkit-inner-spin-button {
   width: 20px;
 }
 #viewer {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: transparent;
 }
-.bar, .status {
+.bar, #orbit, .status {
   background: var(--card);
 }
 #viewer.expanded {
@@ -458,6 +489,7 @@ body:has(.expanded) {
   overflow: hidden;
 }
 .bar {
+  white-space: nowrap;
   padding: 15px 20px;
   gap: 20px;
   color: var(--sub);
@@ -556,29 +588,40 @@ body:has(.expanded) {
 #loaded p {
   margin: 18px 0;
 }
-#lights {
-  min-width: 154px;
-}
-#lights label {
-  padding: 11px 12px;
-  border-top: 1px solid var(--line);
-  margin-top: 5px;
-}
 #lighting {
   height: 32px;
 }
-#lighting.mutedPrints:after {
-  content: '';
-  position: absolute;
-  right: -4px;
-  top: 2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #e3a434;
+#orbit,
+#orbit label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+#orbit {
+  padding: 8px 10px;
+  gap: 22px;
+  border-top: 1px solid var(--line);
+  color: var(--sub);
+  font-size: 13px;
+}
+#orbit input {
+  width: clamp(60px, 15cqw, 150px);
+  accent-color: var(--color-accent, #2563eb);
+  cursor: pointer;
+  margin: 0;
+}
+#orbit output {
+  width: 4ch;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+#resetOrbit {
+  height: 26px;
+  color: var(--accent);
 }
 @media (min-width: 861px) {
-  main:has(#loaded:not([hidden])) #viewer {
+  main:has(#loaded:not([hidden])) #viewer:not(.expanded) {
     min-height: clamp(600px, 80vh, 900px);
   }
 }
@@ -1232,15 +1275,18 @@ li b {
   z-index: 12;
   padding-right: var(--caption-width);
 }
+[data-desktop] {
+  --header-height: max(48px, var(--caption-height, 0px));
+}
 [data-desktop] .top {
-  height: max(48px, var(--caption-height));
+  height: var(--header-height);
   gap: 14px;
 }
 [data-desktop] .brand {
   white-space: nowrap;
 }
-[data-desktop] .expanded {
-  top: max(48px, var(--caption-height));
+[data-desktop] #viewer.expanded {
+  top: var(--header-height);
 }
 @media (max-width: 960px) {
   [data-desktop] .subtitle { display: none; }
@@ -1249,4 +1295,28 @@ li b {
   [data-desktop] .guide span { display: none; }
   [data-desktop] .top { gap: 8px; }
   [data-desktop] .brand { font-size: 18px; }
+}
+
+@container (max-width: 800px) {
+  .bar { gap: 10px; padding: 10px; }
+  .tabs button, #steps button { padding-inline: 8px; }
+  .toggle { gap: 5px; }
+  #lighting span { display: none; }
+  #expand { padding-left: 10px; }
+}
+@container (max-width: 630px) {
+  .tabs svg, #lighting .down, #angle .layers { display: none; }
+  .bar { font-size: 13px; gap: 8px; }
+  #orbit { gap: 12px; }
+}
+@container (max-width: 510px) {
+  .bar { flex-wrap: wrap; gap: 6px 10px; justify-content: center; }
+  .bar .spacer { display: none; }
+  .bar > .tabs:first-child { flex: 1 0 calc(100% - 58px); }
+  .bar > .tabs:first-child button { flex: 1; }
+  #expand { order: 1; }
+  .bar > :is(.toggle, .menuAnchor, #steps) { order: 2; }
+  #orbit, #orbit label { gap: 5px; font-size: 12px; }
+  #orbit input { width: 14cqw; }
+  #resetOrbit svg { display: none; }
 }

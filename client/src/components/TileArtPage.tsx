@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { detectPlatform, isTauri } from '@/utils/paths';
-import { openGuideLink, pickDrawing, readDrop, saveDrawing } from '@/utils/tileArtDesktop';
+import { pickDrawing, readDrop, saveDrawing } from '@/utils/tileArtDesktop';
 
 const root = import.meta.env.BASE_URL;
 
@@ -82,9 +82,6 @@ export default function TileArtPage({ open }: { open: boolean }) {
           if (picking || !frame.getClientRects().length || (data.kind !== 'image' && data.kind !== 'csv')) return;
           picking = true;
           void receiveFile(pickDrawing(data.kind)).finally(() => { picking = false; });
-          break;
-        case 'tile-art:open':
-          void openGuideLink(data.url).catch(() => send({ type: 'tile-art:link-error' }));
           break;
         case 'tile-art:save':
           if (saving) return;

@@ -86,6 +86,8 @@ const state = {
   plan: false,
   step: 'tile',
   angle: false,
+  yaw: 0,
+  tilt: 32,
   lighting: 'sun',
   prints: true,
   zoom: 1,
@@ -120,8 +122,7 @@ function closeMenus() {
 }
 menu('#angle', '#angles')
 menu('#lighting', '#lights')
-$('#lights label').onclick = (e) => e.stopPropagation()
-$('#csvPrints').onchange = $('#prints').onchange = (e) => {
+$('#prints').onchange = (e) => {
   state.prints = e.target.checked
   if (!state.prints && typeof state.filter === 'string') filterBy(null)
   else reraster()
@@ -135,7 +136,7 @@ $$('[data-light]').forEach(
 )
 menu('#export', '#exports')
 document.addEventListener('click', closeMenus)
-$('#sizeInfo').onclick = $('#help').onclick = () => $('#guide').showModal()
+$('#help').onclick = () => $('#guide').showModal()
 $$('[data-close]').forEach((b) => (b.onclick = () => b.closest('dialog').close()))
 $$('dialog').forEach(
   (d) =>
@@ -222,7 +223,7 @@ function dirty() {
   $('#dimensions').textContent = state.model.w + ' × ' + state.model.h + ' 格（待更新）'
 }
 form.oninput = (e) => {
-  if (e.target.id === 'file' || e.target.id === 'csvPrints') return
+  if (e.target.id === 'file') return
   palette()
   dirty()
 }
@@ -355,8 +356,9 @@ document.addEventListener('drop', (event) => {
 // sandbox. Only share the target rectangle and accept the user-dropped File.
 function publishDropZone() {
   if (window.parent === window) return
-  const rect = canDrop() ? dropZone.getBoundingClientRect().toJSON() : null
-  const drag = desktop && canDrop() && !$('#viewer').classList.contains('expanded')
+  const visible = canDrop() && !$('#viewer').classList.contains('expanded')
+  const rect = visible ? dropZone.getBoundingClientRect().toJSON() : null
+  const drag = desktop && canDrop()
   window.parent.postMessage({
     type: 'tile-art:drop-zone', rect,
     width: drag ? $('#help').getBoundingClientRect().left : 0,
@@ -396,7 +398,6 @@ window.addEventListener('message', (event) => {
     if (!state.source || state.source === example) $('#filename').textContent = ''
     return
   }
-  if (event.data?.type === 'tile-art:link-error') return toast('无法打开链接，请检查系统浏览器')
   if (event.data?.type === 'tile-art:save-error') return toast('保存失败，请检查文件扩展名或保存位置')
   if (event.data?.type === 'tile-art:saved') return toast(event.data.saved ? '已保存图纸' : '已取消保存')
   if (!canDrop()) return
@@ -414,14 +415,6 @@ window.addEventListener('message', (event) => {
       break
   }
 })
-if (desktop) {
-  for (const link of $$('#guide a')) {
-    link.onclick = (e) => {
-      e.preventDefault()
-      window.parent.postMessage({ type: 'tile-art:open', url: link.href }, '*')
-    }
-  }
-}
 publishDropZone()
 async function generate() {
   await texReady
@@ -537,9 +530,8 @@ function reraster() {
     b.setAttribute('aria-pressed', chosen)
     if (chosen) $('#lighting span').textContent = b.textContent
   })
-  $('#csvPrints').checked = $('#prints').checked = state.prints
-  $('#csvPrints').disabled = $('#prints').disabled = !state.model.prints
-  $('#lighting').classList.toggle('mutedPrints', !!state.model.prints && !state.prints)
+  $('#prints').checked = state.prints
+  $('#prints').disabled = !state.model.prints
   raster = Drawing.raster(state.model, state.plan, state.filter, state.step, state)
   draw()
 }
@@ -549,7 +541,10 @@ function updateView() {
     b.setAttribute('aria-pressed', state.plan === (b.dataset.view === 'plan')),
   )
   $('#grid').parentNode.hidden = $('#angle').parentNode.hidden = state.plan
-  $('#csvPrints').parentNode.hidden = state.plan
+  $('#prints').parentNode.hidden = state.plan
+  const perspective = state.angle && !state.plan
+  $('#orbit').hidden = !perspective
+  board.title = perspective ? '右键拖动旋转，左键拖动平移' : ''
   $('#steps').hidden = !state.plan
   $('#angle span').textContent = state.angle && !state.plan ? '透视图' : '俯视图'
   $$('[data-angle]').forEach((b) =>
@@ -581,6 +576,18 @@ $$('[data-angle]').forEach(
       updateView()
     }),
 )
+function orient(yaw, tilt) {
+  for (const [id, value] of Object.entries({ yaw, tilt })) {
+    const slider = $('#' + id)
+    // Native range controls clamp and round to their declared limits.
+    slider.value = value
+    state[id] = slider.valueAsNumber
+    slider.nextElementSibling.value = slider.value + '°'
+  }
+  draw()
+}
+$('#orbit').oninput = () => orient($('#yaw').value, $('#tilt').value)
+$('#resetOrbit').onclick = () => orient($('#yaw').defaultValue, $('#tilt').defaultValue)
 $('#grid').onchange = draw
 function draw() {
   cancelAnimationFrame(frame)
@@ -598,12 +605,12 @@ function draw() {
     ctx.clearRect(0, 0, w, h)
     const { model, plan, zoom, pan, pinned, hover } = state
     const angled = state.angle && !plan
-    projection = Drawing.project(model, w, h, angled, zoom, pan)
-    const limitX = model.w * projection.step * 0.5,
-      limitY = model.h * projection.step * (angled ? Drawing.pitch / 2 : 0.5)
+    projection = Drawing.project(model, w, h, angled, zoom, pan, 'screen', state)
+    const limitX = projection.span * projection.step / 2,
+      limitY = projection.rows * projection.step * projection.ratio / 2
     pan.x = clamp(pan.x, -limitX, limitX)
     pan.y = clamp(pan.y, -limitY, limitY)
-    projection = Drawing.project(model, w, h, angled, zoom, pan)
+    projection = Drawing.project(model, w, h, angled, zoom, pan, 'screen', state)
     Drawing.draw(ctx, model, raster, projection, {
       grid: plan || $('#grid').checked,
       plan,
@@ -626,7 +633,7 @@ function setZoom(value, x, y) {
   const next = clamp(value, 0.5, 16)
   const delta = 1 - next / state.zoom
   const cx = board.clientWidth / 2,
-    cy = board.clientHeight / 2 - 18
+    cy = board.clientHeight / 2 - (board.clientWidth < 500 ? 15.5 : 18)
   state.pan.x += delta * ((x ?? cx) - cx - state.pan.x)
   state.pan.y += delta * ((y ?? cy) - cy - state.pan.y)
   state.zoom = next
@@ -653,10 +660,17 @@ function at(e) {
   return x < 0 || y < 0 || x >= w || y >= h ? -1 : Math.floor(y) * w + Math.floor(x)
 }
 let drag = null
+board.oncontextmenu = (e) => {
+  if (state.angle && !state.plan) e.preventDefault()
+}
 board.onpointerdown = (e) => {
-  if (!e.isPrimary || e.button !== 0) return
+  const orbit = e.button === 2 && state.angle && !state.plan
+  if (!e.isPrimary || (e.button !== 0 && !orbit)) return
   board.setPointerCapture(e.pointerId)
-  drag = { x: e.clientX, y: e.clientY, pan: { ...state.pan }, moved: false }
+  drag = {
+    x: e.clientX, y: e.clientY, pan: { ...state.pan }, moved: false,
+    orbit, yaw: state.yaw, tilt: state.tilt,
+  }
 }
 board.onpointermove = (e) => {
   if (!e.isPrimary) return
@@ -665,10 +679,13 @@ board.onpointermove = (e) => {
       dy = e.clientY - drag.y
     if (Math.hypot(dx, dy) > 4) drag.moved = true
     if (drag.moved) {
-      state.pan = { x: drag.pan.x + dx, y: drag.pan.y + dy }
       state.hover = -1
       board.style.cursor = 'grabbing'
-      draw()
+      if (drag.orbit) orient(drag.yaw + dx / 6, drag.tilt + dy / 6)
+      else {
+        state.pan = { x: drag.pan.x + dx, y: drag.pan.y + dy }
+        draw()
+      }
     }
   } else {
     const i = at(e)
@@ -680,7 +697,7 @@ board.onpointermove = (e) => {
 }
 board.onpointerup = (e) => {
   if (!e.isPrimary || !drag) return
-  if (!drag.moved) {
+  if (!drag.moved && !drag.orbit) {
     const i = at(e)
     state.pinned = i === state.pinned ? -1 : i
     state.hover = -1
@@ -745,7 +762,9 @@ function exportPNG(model, plan) {
   if (!plan) {
     let preview = data
     if (state.angle) {
-      preview = canvas(data.width, Math.ceil(data.height * Drawing.pitch))
+      const { span, rows, ratio } = Drawing.camera(model, state)
+      const unit = Math.min(data.width / model.w, 4800 / Math.max(span, rows * ratio))
+      preview = canvas(Math.ceil(span * unit), Math.ceil(rows * ratio * unit))
       const projection = Drawing.project(
         model,
         preview.width,
@@ -754,6 +773,7 @@ function exportPNG(model, plan) {
         1,
         { x: 0, y: 0 },
         'image',
+        state,
       )
       Drawing.draw(preview.getContext('2d'), model, data, projection, { exporting: true })
     }

@@ -1,6 +1,5 @@
 const Drawing = (() => {
   const { colors, grass, stamps, light, ink } = Beads
-  const pitch = 0.85
   const css = (color) => 'rgb(' + color.join(',') + ')'
   function canvas(w, h) {
     const el = document.createElement('canvas')
@@ -132,9 +131,24 @@ const Drawing = (() => {
     return out
   }
 
-  // A planar projection and its inverse share the same origin, pitch and zoom.
-  function project(model, width, height, perspective, zoom, pan, format = 'screen') {
+  // Rotate on the ground plane first, then tilt the camera. The bounding
+  // rectangle also sets the size of the preview PNG, including its corners.
+  function camera({ w, h }, { yaw = 0, tilt = 32 } = {}) {
+    const radians = Math.PI / 180
+    const c = Math.cos(yaw * radians), s = Math.sin(yaw * radians)
+    return {
+      c, s,
+      span: w * c + h * Math.abs(s),
+      rows: h * c + w * Math.abs(s),
+      ratio: Math.cos(tilt * radians),
+      depth: 0.12 * Math.sin(tilt * radians) / Math.sin(32 * radians),
+    }
+  }
+
+  function project(model, width, height, perspective, zoom, pan, format = 'screen', view) {
     const { w, h } = model
+    const frame = camera(model, perspective ? view : { tilt: 0 })
+    const { c, s, span, rows, ratio, depth } = frame
     const [side, top, bottom] =
       format === 'image'
         ? [0, 0, 0]
@@ -143,25 +157,50 @@ const Drawing = (() => {
           : width < 500
             ? [24, 27, 58]
             : [38, 35, 71]
-    const ratio = perspective ? pitch : 1,
-      depth = perspective ? 0.12 : 0
-    const step = zoom * Math.min((width - 2 * side) / w, (height - top - bottom) / h / ratio)
+    const step = zoom * Math.min((width - 2 * side) / span, (height - top - bottom) / rows / ratio)
     const cx = width / 2 + pan.x,
-      y0 = top + (height - top - bottom - step * h * ratio) / 2 + pan.y
+      y0 = top + (height - top - bottom - step * rows * ratio) / 2 + pan.y
+    const scale = (v) => (1 - depth) / (1 - depth * v / rows)
     function point(x, y) {
-      const scale = (1 - depth) / (1 - (depth * y) / h)
-      return [cx + (x - w / 2) * step * scale, y0 + y * step * ratio * scale]
+      const dx = x - w / 2, dy = y - h / 2
+      const u = c * dx - s * dy, v = s * dx + c * dy + rows / 2
+      const unit = step * scale(v)
+      return [cx + u * unit, y0 + v * ratio * unit]
+    }
+    function scanY(y) {
+      const dy = (y - y0) / step / ratio
+      return dy / (1 - depth + depth * dy / rows)
     }
     function inverse(x, y) {
-      const dy = (y - y0) / step / ratio
-      const scale = 1 - depth + (depth * dy) / h
-      return [(x - cx) / step / scale + w / 2, dy / scale]
+      const v = scanY(y), u = (x - cx) / step / scale(v)
+      return [w / 2 + c * u + s * (v - rows / 2), h / 2 - s * u + c * (v - rows / 2)]
     }
-    return { point, inverse, step, depth }
+    return { ...frame, point, inverse, step, scanY, scale, cx, y0 }
   }
+
+  // One reusable, bounded texture per live raster. Panning, changing tilt
+  // and hovering over cells do not require another ground-plane rotation.
+  const rotations = new WeakMap()
+  function rotated(base, { w, h }, { c, s, span, rows }, exporting) {
+    if (!s) return base
+    const old = exporting ? undefined : rotations.get(base)
+    if (old?.s === s) return old.canvas
+    const unit = Math.min(base.width / w, (exporting ? 4800 : 2048) / Math.max(span, rows))
+    const out = old?.canvas || canvas(1, 1)
+    out.width = Math.ceil(span * unit)
+    out.height = Math.ceil(rows * unit)
+    const ctx = out.getContext('2d')
+    ctx.translate(out.width / 2, out.height / 2)
+    ctx.scale(out.width / span, out.height / rows)
+    ctx.transform(c, s, -s, c, 0, 0)
+    ctx.drawImage(base, -w / 2, -h / 2, w, h)
+    if (!exporting) rotations.set(base, { s, canvas: out })
+    return out
+  }
+
   function draw(ctx, model, base, projection, { grid, plan, active = -1, exporting = false, dark = false }) {
     const { w, h } = model,
-      { point, step, depth } = projection
+      { point, step, depth, span, rows, ratio, scale, scanY, cx, y0 } = projection
     const outline = (x, y, w, h) => {
       ctx.beginPath()
       ctx.moveTo(...point(x, y))
@@ -170,8 +209,6 @@ const Drawing = (() => {
       ctx.lineTo(...point(x, y + h))
       ctx.closePath()
     }
-    const [left, top] = point(0, 0),
-      [, bottom] = point(w, h)
     ctx.save()
     if (!exporting) {
       ctx.shadowColor = '#27533c25'
@@ -184,23 +221,23 @@ const Drawing = (() => {
     }
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'medium'
-    if (!depth) ctx.drawImage(base, left, top, step * w, step * h)
+    if (!depth) ctx.drawImage(base, ...point(0, 0), step * w, step * h)
     else {
+      const texture = rotated(base, model, projection, exporting)
       const dpr = ctx.getTransform().a
-      for (let y = Math.max(top, 0); y < Math.min(bottom, ctx.canvas.height / dpr); y += 1 / dpr) {
-        const r = projection.inverse(0, y)[1],
-          end = projection.inverse(0, y + 1 / dpr)[1]
-        const a = point(0, r)[0],
-          b = point(w, r)[0]
+      const bottom = Math.min(y0 + rows * step * ratio, ctx.canvas.height / dpr)
+      for (let y = Math.max(y0, 0); y < bottom; y += 1 / dpr) {
+        const r = scanY(y), end = scanY(y + 1 / dpr)
+        const width = span * step * scale(r)
         ctx.drawImage(
-          base,
+          texture,
           0,
-          (r * base.height) / h,
-          base.width,
-          ((end - r) * base.height) / h,
-          a,
+          (r * texture.height) / rows,
+          texture.width,
+          ((end - r) * texture.height) / rows,
+          cx - width / 2,
           y,
-          b - a,
+          width,
           1.1 / dpr,
         )
       }
@@ -275,5 +312,5 @@ const Drawing = (() => {
     }
     ctx.restore()
   }
-  return { canvas, code, load, stamp, css, raster, project, draw, pitch }
+  return { canvas, code, load, stamp, css, raster, project, draw, camera }
 })()

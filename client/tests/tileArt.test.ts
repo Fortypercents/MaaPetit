@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openGuideLink, pickDrawing, readDrop, saveDrawing } from '@/utils/tileArtDesktop';
+import { pickDrawing, readDrop, saveDrawing } from '@/utils/tileArtDesktop';
 
 const publicRoot = new URL('../public/petitbeads/', import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, publicRoot), 'utf8');
@@ -31,6 +31,40 @@ describe('embedded PetitBeads planner', () => {
     const bytes = readdirSync(publicRoot).reduce((n, name) => n + statSync(new URL(name, publicRoot)).size, 0);
     expect(bytes).toBeLessThan(150 * 1024);
   });
+
+  it('keeps the stamp toggle outside the lighting menu and explains the size limits inline', () => {
+    const html = read('index.html');
+    expect(html).toMatch(/id="grid"[^]*id="prints"[^]*id="lighting"/);
+    expect(html).toContain('aria-describedby="sizeTip"');
+    expect(html).toMatch(/id="sizeTip"[^]*游戏内计划铺设的最大可用面积[^]*1–160/);
+    expect(html).toContain('游戏素材版权归游戏官方所有');
+    expect(html.match(/<dialog id="guide">[^]*?<\/dialog>/)?.[0]).not.toContain('<a ');
+  });
+
+  it.each([[-18, 16], [0, 32], [18, 48]])(
+    'keeps projected cells selectable with yaw %i and tilt %i',
+    (yaw, tilt) => {
+      const code = ['tiles.js', 'engine.js', 'terrain.js', 'render.js'].map(read).join('\n');
+      const { project } = runInNewContext(code + '\nDrawing');
+      const model = { w: 81, h: 52 };
+      const view = { yaw, tilt };
+      const origin = { x: 0, y: 0 };
+      const screen = project(model, 850, 500, true, 2.3, { x: 44, y: -85 }, 'screen', view);
+      const image = project(model, 810, 520, true, 1, origin, 'image', view);
+      for (const [x, y] of [[0, 0], [81, 0], [0, 52], [81, 52], [39.5, 27.5]]) {
+        const [col, row] = screen.inverse(...screen.point(x, y));
+        expect(col).toBeCloseTo(x);
+        expect(row).toBeCloseTo(y);
+        const [u, v] = image.point(x, y);
+        expect(u).toBeGreaterThanOrEqual(-1e-8);
+        expect(u).toBeLessThanOrEqual(810 + 1e-8);
+        expect(v).toBeGreaterThanOrEqual(-1e-8);
+        expect(v).toBeLessThanOrEqual(520 + 1e-8);
+      }
+      const plan = project(model, 810, 520, false, 1, origin, 'image', view);
+      expect(plan.point(4.5, 8.5)).toEqual([45, 85]);
+    },
+  );
 
   it('prepares each ground texture once within its original dimensions', async () => {
     const crops: number[][] = [];
@@ -82,11 +116,10 @@ describe('embedded PetitBeads planner', () => {
 });
 
 const api = vi.hoisted(() => ({
-  open: vi.fn(), stat: vi.fn(), readFile: vi.fn(), save: vi.fn(), writeFile: vi.fn(), openUrl: vi.fn(),
+  open: vi.fn(), stat: vi.fn(), readFile: vi.fn(), save: vi.fn(), writeFile: vi.fn(),
 }));
 vi.mock('@tauri-apps/plugin-fs', () => api);
 vi.mock('@tauri-apps/plugin-dialog', () => api);
-vi.mock('@tauri-apps/plugin-opener', () => api);
 
 describe('tile art desktop bridge', () => {
   beforeEach(() => { vi.resetAllMocks(); });
@@ -148,14 +181,6 @@ describe('tile art desktop bridge', () => {
     }
     await expect(readDrop('no.exe')).rejects.toThrow('unsupported');
     expect(api.readFile).not.toHaveBeenCalled();
-  });
-
-  it('only opens the two guide links', async () => {
-    const links = [...read('index.html').matchAll(/href="(https:[^"]+)"/g)];
-    expect(links).toHaveLength(2);
-    for (const [, url] of links) await openGuideLink(url);
-    await expect(openGuideLink('https://example.com/')).rejects.toThrow('link');
-    expect(api.openUrl).toHaveBeenCalledTimes(2);
   });
 
   it.each([['施工图.png', 'image/png'], ['预览.png', 'image/png'], ['清单.csv', 'text/csv;charset=utf-8']])(

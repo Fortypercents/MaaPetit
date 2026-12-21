@@ -4,11 +4,6 @@ const types = new Map([
   ['avif', 'image/avif'], ['csv', 'text/csv'],
 ]);
 
-const guideLinks = new Set([
-  'https://github.com/xShadowMoon/PetitPlanet-TileArt',
-  'https://www.bilibili.com/video/BV1gFyTzaEwu/',
-]);
-
 type ImportKind = 'image' | 'csv';
 
 // WebView2's HTML file input can silently fail in an elevated Windows app.
@@ -39,12 +34,6 @@ export async function readDrop(path: string, kind?: ImportKind) {
   const bytes = await readFile(path);
   if (bytes.byteLength !== info.size) throw new Error('changed');
   return new File([new Uint8Array(bytes)], name, { type });
-}
-
-export async function openGuideLink(url: unknown) {
-  if (typeof url !== 'string' || !guideLinks.has(url)) throw new Error('link');
-  const { openUrl } = await import('@tauri-apps/plugin-opener');
-  await openUrl(url);
 }
 
 export async function saveDrawing(name: unknown, blob: unknown) {
