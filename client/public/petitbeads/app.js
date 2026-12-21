@@ -86,8 +86,6 @@ const state = {
   plan: false,
   step: 'tile',
   angle: false,
-  yaw: 0,
-  tilt: 32,
   lighting: 'sun',
   prints: true,
   zoom: 1,
@@ -120,6 +118,7 @@ function closeMenus() {
     m.previousElementSibling.setAttribute('aria-expanded', false)
   })
 }
+menu('#aspect', '#ratios')
 menu('#angle', '#angles')
 menu('#lighting', '#lights')
 $('#prints').onchange = (e) => {
@@ -227,6 +226,26 @@ form.oninput = (e) => {
   palette()
   dirty()
 }
+function applyAspect(keep) {
+  const img = state.source
+  if (!img || $('#aspect').disabled) return
+  const other = keep === 'width' ? 'height' : 'width'
+  const fixed = $('#' + keep), target = $('#' + other)
+  if (!fixed.reportValidity()) return
+  const value = Beads.proportionalSize(fixed.valueAsNumber, img[keep], img[other])
+  if (value > +target.max) {
+    const limit = Math.floor(+target.max * img[keep] / img[other])
+    const suggestion = limit ? '请将' + (keep === 'width' ? '宽' : '高') + '调至 ' + limit + ' 格以内' : '请改为固定另一边'
+    toast('按原图比例计算需要 ' + value + ' 格，超过 ' + target.max + ' 格上限。' + suggestion)
+    return
+  }
+  target.value = value
+  dirty()
+  refreshPreview()
+}
+$$('[data-keep]').forEach((button) => {
+  button.onclick = () => applyAspect(button.dataset.keep)
+})
 $('#resetSettings').onclick = () => {
   form.reset()
   state.ids = ids
@@ -246,6 +265,10 @@ function showSource(img, name) {
   $('#sourceTitle').textContent = imported ? '清单缩略图' : '原始图片'
   original.getContext('2d').drawImage(img, 0, 0, original.width, original.height)
   state.source = img
+  const hasImage = !imported && img !== example
+  $('#aspect').disabled = !hasImage
+  $('#aspect').title = hasImage ? '保留宽或高，按原图比例计算另一边' : '请先上传图片'
+  closeMenus()
   $('#example').hidden = img === example
   $('#tag').hidden = img !== example
   $('#filename').textContent = name || ($('#adminHint').hidden ? '支持拖拽或粘贴图片' : '')
@@ -542,9 +565,6 @@ function updateView() {
   )
   $('#grid').parentNode.hidden = $('#angle').parentNode.hidden = state.plan
   $('#prints').parentNode.hidden = state.plan
-  const perspective = state.angle && !state.plan
-  $('#orbit').hidden = !perspective
-  board.title = perspective ? '右键拖动旋转，左键拖动平移' : ''
   $('#steps').hidden = !state.plan
   $('#angle span').textContent = state.angle && !state.plan ? '透视图' : '俯视图'
   $$('[data-angle]').forEach((b) =>
@@ -576,18 +596,6 @@ $$('[data-angle]').forEach(
       updateView()
     }),
 )
-function orient(yaw, tilt) {
-  for (const [id, value] of Object.entries({ yaw, tilt })) {
-    const slider = $('#' + id)
-    // Native range controls clamp and round to their declared limits.
-    slider.value = value
-    state[id] = slider.valueAsNumber
-    slider.nextElementSibling.value = slider.value + '°'
-  }
-  draw()
-}
-$('#orbit').oninput = () => orient($('#yaw').value, $('#tilt').value)
-$('#resetOrbit').onclick = () => orient($('#yaw').defaultValue, $('#tilt').defaultValue)
 $('#grid').onchange = draw
 function draw() {
   cancelAnimationFrame(frame)
@@ -605,12 +613,12 @@ function draw() {
     ctx.clearRect(0, 0, w, h)
     const { model, plan, zoom, pan, pinned, hover } = state
     const angled = state.angle && !plan
-    projection = Drawing.project(model, w, h, angled, zoom, pan, 'screen', state)
-    const limitX = projection.span * projection.step / 2,
-      limitY = projection.rows * projection.step * projection.ratio / 2
+    projection = Drawing.project(model, w, h, angled, zoom, pan)
+    const limitX = model.w * projection.step * 0.5,
+      limitY = model.h * projection.step * (angled ? Drawing.pitch / 2 : 0.5)
     pan.x = clamp(pan.x, -limitX, limitX)
     pan.y = clamp(pan.y, -limitY, limitY)
-    projection = Drawing.project(model, w, h, angled, zoom, pan, 'screen', state)
+    projection = Drawing.project(model, w, h, angled, zoom, pan)
     Drawing.draw(ctx, model, raster, projection, {
       grid: plan || $('#grid').checked,
       plan,
@@ -660,17 +668,10 @@ function at(e) {
   return x < 0 || y < 0 || x >= w || y >= h ? -1 : Math.floor(y) * w + Math.floor(x)
 }
 let drag = null
-board.oncontextmenu = (e) => {
-  if (state.angle && !state.plan) e.preventDefault()
-}
 board.onpointerdown = (e) => {
-  const orbit = e.button === 2 && state.angle && !state.plan
-  if (!e.isPrimary || (e.button !== 0 && !orbit)) return
+  if (!e.isPrimary || e.button !== 0) return
   board.setPointerCapture(e.pointerId)
-  drag = {
-    x: e.clientX, y: e.clientY, pan: { ...state.pan }, moved: false,
-    orbit, yaw: state.yaw, tilt: state.tilt,
-  }
+  drag = { x: e.clientX, y: e.clientY, pan: { ...state.pan }, moved: false }
 }
 board.onpointermove = (e) => {
   if (!e.isPrimary) return
@@ -679,13 +680,10 @@ board.onpointermove = (e) => {
       dy = e.clientY - drag.y
     if (Math.hypot(dx, dy) > 4) drag.moved = true
     if (drag.moved) {
+      state.pan = { x: drag.pan.x + dx, y: drag.pan.y + dy }
       state.hover = -1
       board.style.cursor = 'grabbing'
-      if (drag.orbit) orient(drag.yaw + dx / 6, drag.tilt + dy / 6)
-      else {
-        state.pan = { x: drag.pan.x + dx, y: drag.pan.y + dy }
-        draw()
-      }
+      draw()
     }
   } else {
     const i = at(e)
@@ -697,7 +695,7 @@ board.onpointermove = (e) => {
 }
 board.onpointerup = (e) => {
   if (!e.isPrimary || !drag) return
-  if (!drag.moved && !drag.orbit) {
+  if (!drag.moved) {
     const i = at(e)
     state.pinned = i === state.pinned ? -1 : i
     state.hover = -1
@@ -762,9 +760,7 @@ function exportPNG(model, plan) {
   if (!plan) {
     let preview = data
     if (state.angle) {
-      const { span, rows, ratio } = Drawing.camera(model, state)
-      const unit = Math.min(data.width / model.w, 4800 / Math.max(span, rows * ratio))
-      preview = canvas(Math.ceil(span * unit), Math.ceil(rows * ratio * unit))
+      preview = canvas(data.width, Math.ceil(data.height * Drawing.pitch))
       const projection = Drawing.project(
         model,
         preview.width,
@@ -773,7 +769,6 @@ function exportPNG(model, plan) {
         1,
         { x: 0, y: 0 },
         'image',
-        state,
       )
       Drawing.draw(preview.getContext('2d'), model, data, projection, { exporting: true })
     }

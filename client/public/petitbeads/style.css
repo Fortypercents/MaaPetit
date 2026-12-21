@@ -37,12 +37,18 @@ input {
   font: inherit;
   color: inherit;
 }
-button,
-label:has(input[type='radio']),
-.toggle,
-#orbit label {
+/* Keep drag selection out of the entire tool, including labels and counters. */
+:root {
   -webkit-user-select: none;
   user-select: none;
+}
+input[type='number'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+button,
+label:has(input[type='radio']),
+.toggle {
   cursor: pointer;
 }
 button {
@@ -123,6 +129,9 @@ h2 {
   align-items: center;
 }
 .top {
+  width: 100%;
+  padding-left: var(--gutter);
+  padding-right: max(var(--gutter), var(--caption-width, 0px));
   height: 56px;
   gap: 12px;
 }
@@ -164,6 +173,9 @@ h2 {
   position: relative;
 }
 .menu {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
@@ -312,6 +324,19 @@ button.upload:hover {
 .sizes > svg {
   width: 15px;
   height: 15px;
+}
+.ratioAnchor {
+  margin-left: auto;
+}
+#aspect {
+  color: var(--accent);
+  gap: 3px;
+}
+#aspect[aria-expanded='true'] .down {
+  transform: rotate(180deg);
+}
+#ratios {
+  z-index: 6;
 }
 #sizeInfo {
   position: relative;
@@ -475,7 +500,7 @@ input::-webkit-inner-spin-button {
   overflow: hidden;
   background: transparent;
 }
-.bar, #orbit, .status {
+.bar, .status {
   background: var(--card);
 }
 #viewer.expanded {
@@ -590,35 +615,6 @@ body:has(.expanded) {
 }
 #lighting {
   height: 32px;
-}
-#orbit,
-#orbit label {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-#orbit {
-  padding: 8px 10px;
-  gap: 22px;
-  border-top: 1px solid var(--line);
-  color: var(--sub);
-  font-size: 13px;
-}
-#orbit input {
-  width: clamp(60px, 15cqw, 150px);
-  accent-color: var(--color-accent, #2563eb);
-  cursor: pointer;
-  margin: 0;
-}
-#orbit output {
-  width: 4ch;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-#resetOrbit {
-  height: 26px;
-  color: var(--accent);
 }
 @media (min-width: 861px) {
   main:has(#loaded:not([hidden])) #viewer:not(.expanded) {
@@ -1273,7 +1269,6 @@ li b {
   position: sticky;
   top: 0;
   z-index: 12;
-  padding-right: var(--caption-width);
 }
 [data-desktop] {
   --header-height: max(48px, var(--caption-height, 0px));
@@ -1297,6 +1292,23 @@ li b {
   [data-desktop] .brand { font-size: 18px; }
 }
 
+@media (max-width: 510px) {
+  [data-desktop] {
+    --header-height: calc(max(48px, var(--caption-height, 0px)) + 44px);
+  }
+  [data-desktop] .top {
+    flex-wrap: wrap;
+    align-content: space-between;
+    padding-right: var(--gutter);
+    gap: 0 12px;
+    padding-bottom: 6px;
+  }
+  [data-desktop] .brand {
+    flex-basis: 100%;
+    height: max(48px, var(--caption-height, 0px));
+  }
+  [data-desktop] .guide span { display: inline; }
+}
 @container (max-width: 800px) {
   .bar { gap: 10px; padding: 10px; }
   .tabs button, #steps button { padding-inline: 8px; }
@@ -1307,7 +1319,6 @@ li b {
 @container (max-width: 630px) {
   .tabs svg, #lighting .down, #angle .layers { display: none; }
   .bar { font-size: 13px; gap: 8px; }
-  #orbit { gap: 12px; }
 }
 @container (max-width: 510px) {
   .bar { flex-wrap: wrap; gap: 6px 10px; justify-content: center; }
@@ -1316,7 +1327,4 @@ li b {
   .bar > .tabs:first-child button { flex: 1; }
   #expand { order: 1; }
   .bar > :is(.toggle, .menuAnchor, #steps) { order: 2; }
-  #orbit, #orbit label { gap: 5px; font-size: 12px; }
-  #orbit input { width: 14cqw; }
-  #resetOrbit svg { display: none; }
 }

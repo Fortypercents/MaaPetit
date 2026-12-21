@@ -41,30 +41,25 @@ describe('embedded PetitBeads planner', () => {
     expect(html.match(/<dialog id="guide">[^]*?<\/dialog>/)?.[0]).not.toContain('<a ');
   });
 
-  it.each([[-18, 16], [0, 32], [18, 48]])(
-    'keeps projected cells selectable with yaw %i and tilt %i',
-    (yaw, tilt) => {
-      const code = ['tiles.js', 'engine.js', 'terrain.js', 'render.js'].map(read).join('\n');
-      const { project } = runInNewContext(code + '\nDrawing');
-      const model = { w: 81, h: 52 };
-      const view = { yaw, tilt };
-      const origin = { x: 0, y: 0 };
-      const screen = project(model, 850, 500, true, 2.3, { x: 44, y: -85 }, 'screen', view);
-      const image = project(model, 810, 520, true, 1, origin, 'image', view);
-      for (const [x, y] of [[0, 0], [81, 0], [0, 52], [81, 52], [39.5, 27.5]]) {
-        const [col, row] = screen.inverse(...screen.point(x, y));
-        expect(col).toBeCloseTo(x);
-        expect(row).toBeCloseTo(y);
-        const [u, v] = image.point(x, y);
-        expect(u).toBeGreaterThanOrEqual(-1e-8);
-        expect(u).toBeLessThanOrEqual(810 + 1e-8);
-        expect(v).toBeGreaterThanOrEqual(-1e-8);
-        expect(v).toBeLessThanOrEqual(520 + 1e-8);
-      }
-      const plan = project(model, 810, 520, false, 1, origin, 'image', view);
-      expect(plan.point(4.5, 8.5)).toEqual([45, 85]);
-    },
-  );
+  it('rounds the other dimension from original pixels and leaves overflow detectable', () => {
+    const { proportionalSize } = runInNewContext(read('engine.js') + '\nBeads');
+    expect(proportionalSize(55, 1920, 1080)).toBe(31);
+    expect(proportionalSize(55, 1080, 1920)).toBe(98);
+    expect(proportionalSize(1, 200, 1)).toBe(1);
+    expect(proportionalSize(90, 9, 16)).toBe(160);
+    expect(proportionalSize(100, 9, 16)).toBe(178);
+  });
+
+  it('keeps cells selectable in the fixed perspective preview', () => {
+    const code = ['tiles.js', 'engine.js', 'terrain.js', 'render.js'].map(read).join('\n');
+    const { project } = runInNewContext(code + '\nDrawing');
+    const screen = project({ w: 81, h: 52 }, 850, 500, true, 2.3, { x: 44, y: -85 });
+    for (const [x, y] of [[0, 0], [81, 0], [0, 52], [81, 52], [39.5, 27.5]]) {
+      const [col, row] = screen.inverse(...screen.point(x, y));
+      expect(col).toBeCloseTo(x);
+      expect(row).toBeCloseTo(y);
+    }
+  });
 
   it('prepares each ground texture once within its original dimensions', async () => {
     const crops: number[][] = [];
