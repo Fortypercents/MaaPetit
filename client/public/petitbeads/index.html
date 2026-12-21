@@ -49,6 +49,7 @@
             <canvas id="original" role="img" aria-label="待转换的图片"></canvas>
           </button>
           <button type="button" class="upload"><i data-i="upload"></i>上传图片</button>
+          <p id="adminHint" hidden>管理员模式下无法从资源管理器拖入，请点击选择文件或按 Ctrl+V 粘贴图片。</p>
           <div class="importLinks">
             <p class="hint" id="filename">支持拖拽或粘贴图片</p>
             <button id="loadCSV" class="text" type="button">导入清单 CSV</button>
@@ -172,7 +173,7 @@
       <ol>
         <li>
           <b>上传图片并测量空地</b>按游戏网格数出最大宽度和高度，各填 1–160
-          格。图片会等比缩放并居中，多余位置和透明部分留空。支持拖入图片（最大 16 MiB）或逐格清单 CSV（最大 4 MiB），也可以粘贴截图。已有逐格清单时可直接导入 CSV，按原位置恢复图纸。
+          格。图片会等比缩放并居中，多余位置和透明部分留空。点击上传图片（最大 16 MiB）或导入逐格清单 CSV（最大 4 MiB），也可粘贴截图。普通权限下支持拖入文件。
         </li>
         <li>
           <b>选择铺设模式，再点「生成预览」</b

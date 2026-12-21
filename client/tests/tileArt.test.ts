@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openGuideLink, readDrop, saveDrawing } from '@/utils/tileArtDesktop';
+import { openGuideLink, pickDrawing, readDrop, saveDrawing } from '@/utils/tileArtDesktop';
 
 const publicRoot = new URL('../public/petitbeads/', import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, publicRoot), 'utf8');
@@ -82,7 +82,7 @@ describe('embedded PetitBeads planner', () => {
 });
 
 const api = vi.hoisted(() => ({
-  stat: vi.fn(), readFile: vi.fn(), save: vi.fn(), writeFile: vi.fn(), openUrl: vi.fn(),
+  open: vi.fn(), stat: vi.fn(), readFile: vi.fn(), save: vi.fn(), writeFile: vi.fn(), openUrl: vi.fn(),
 }));
 vi.mock('@tauri-apps/plugin-fs', () => api);
 vi.mock('@tauri-apps/plugin-dialog', () => api);
@@ -101,6 +101,45 @@ describe('tile art desktop bridge', () => {
       expect(file.size).toBe(3);
     },
   );
+
+  it.each([
+    ['image', 'sample.PNG', 'image/png'],
+    ['csv', '施工清单.CSV', 'text/csv'],
+  ] as const)('imports %s through the native picker without sharing the full path', async (kind, name, type) => {
+    api.open.mockResolvedValue('D:/art/' + name);
+    api.stat.mockResolvedValue({ isFile: true, size: 3 });
+    api.readFile.mockResolvedValue(new Uint8Array([1, 2, 3]));
+    const file = await pickDrawing(kind);
+    expect(api.open).toHaveBeenCalledWith({
+      multiple: false, directory: false,
+      filters: [{ name: expect.any(String), extensions: kind === 'csv'
+        ? ['csv'] : ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'] }],
+    });
+    expect(file?.name).toBe(name);
+    expect(file?.type).toBe(type);
+    expect(api.readFile).toHaveBeenCalledWith('D:/art/' + name);
+  });
+
+  it('leaves the current design intact after cancelling or picking the wrong kind', async () => {
+    api.open.mockResolvedValueOnce(null).mockResolvedValueOnce('D:/art/a.png').mockResolvedValueOnce('D:/art/a.csv');
+    await expect(pickDrawing('image')).resolves.toBeNull();
+    await expect(pickDrawing('csv')).rejects.toThrow('unsupported');
+    await expect(pickDrawing('image')).rejects.toThrow('unsupported');
+    expect(api.stat).not.toHaveBeenCalled();
+    expect(api.readFile).not.toHaveBeenCalled();
+  });
+
+  it('checks size before native imports and rejects files that changed during reading', async () => {
+    api.open.mockResolvedValueOnce('a.csv').mockResolvedValueOnce('b.jpg').mockResolvedValueOnce('c.png');
+    api.stat.mockResolvedValueOnce({ isFile: true, size: 4 * 1024 * 1024 + 1 })
+      .mockResolvedValueOnce({ isFile: true, size: 16 * 1024 * 1024 + 1 })
+      .mockResolvedValueOnce({ isFile: true, size: 12 });
+    await expect(pickDrawing('csv')).rejects.toThrow('size');
+    await expect(pickDrawing('image')).rejects.toThrow('size');
+    expect(api.readFile).not.toHaveBeenCalled();
+    api.readFile.mockResolvedValue(new Uint8Array(3));
+    await expect(pickDrawing('image')).rejects.toThrow('changed');
+  });
 
   it('rejects oversize drops before reading their contents', async () => {
     for (const [ext, limit] of [['csv', 4], ['png', 16]] as const) {

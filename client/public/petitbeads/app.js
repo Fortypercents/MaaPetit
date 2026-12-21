@@ -247,7 +247,7 @@ function showSource(img, name) {
   state.source = img
   $('#example').hidden = img === example
   $('#tag').hidden = img !== example
-  $('#filename').textContent = name || '支持拖拽或粘贴图片'
+  $('#filename').textContent = name || ($('#adminHint').hidden ? '支持拖拽或粘贴图片' : '')
 }
 let uploadId = 0
 async function upload(file) {
@@ -318,7 +318,12 @@ async function showExample() {
   }
 }
 $('#example').onclick = showExample
-$('#loadCSV').onclick = $('.thumbnail').onclick = $('.upload').onclick = () => $('#file').click()
+function chooseFile(kind) {
+  if (desktop) window.parent.postMessage({ type: 'tile-art:pick', kind }, '*')
+  else $('#file').click()
+}
+$('#loadCSV').onclick = () => chooseFile('csv')
+$('.thumbnail').onclick = $('.upload').onclick = () => chooseFile('image')
 $('#file').onchange = (e) => {
   upload(e.target.files[0])
   e.target.value = ''
@@ -363,13 +368,19 @@ for (const node of [dropZone, $('header'), $('.spacer')]) layoutObserver.observe
 document.querySelectorAll('dialog').forEach((dialog) => {
   new MutationObserver(publishDropZone).observe(dialog, { attributeFilter: ['open'] })
 })
-window.addEventListener('scroll', publishDropZone, { passive: true })
+window.addEventListener('scroll', () => {
+  document.documentElement.toggleAttribute('data-scrolled', window.scrollY > 0)
+  publishDropZone()
+}, { passive: true })
 window.addEventListener('resize', publishDropZone)
 window.addEventListener('message', (event) => {
   if (window.parent === window || event.source !== window.parent) return
   if (event.data?.type === 'tile-art:layout') {
     const root = document.documentElement
     root.dataset.theme = event.data.dark ? 'dark' : 'light'
+    for (const [key, value] of Object.entries(event.data.palette || {})) {
+      root.style.setProperty('--' + key, value)
+    }
     if (desktop) {
       root.dataset.desktop = ''
       root.style.setProperty('--caption-width', event.data.right + 'px')
@@ -377,6 +388,12 @@ window.addEventListener('message', (event) => {
     }
     publishDropZone()
     draw()
+    return
+  }
+  if (desktop && event.data?.type === 'tile-art:privileges' && event.data.elevated) {
+    $('#adminHint').hidden = false
+    $('.thumbnail').title = '点击选择图片'
+    if (!state.source || state.source === example) $('#filename').textContent = ''
     return
   }
   if (event.data?.type === 'tile-art:link-error') return toast('无法打开链接，请检查系统浏览器')
@@ -393,7 +410,7 @@ window.addEventListener('message', (event) => {
       break
     case 'tile-art:drop-error':
       highlightDrop(false)
-      toast('请拖入有效图片（不超过 16 MiB）或逐格清单 CSV（不超过 4 MiB）')
+      toast('无法导入，请检查文件权限、格式和大小（图片 ≤ 16 MiB，CSV ≤ 4 MiB）')
       break
   }
 })
