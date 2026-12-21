@@ -90,7 +90,7 @@ const state = {
   prints: true,
   zoom: 1,
   pan: { x: 0, y: 0 },
-  filter: null,
+  filters: new Set(),
   hover: -1,
   pinned: -1,
 }
@@ -123,8 +123,7 @@ menu('#angle', '#angles')
 menu('#lighting', '#lights')
 $('#prints').onchange = (e) => {
   state.prints = e.target.checked
-  if (!state.prints && typeof state.filter === 'string') filterBy(null)
-  else reraster()
+  reraster()
 }
 $$('[data-light]').forEach(
   (b) =>
@@ -460,7 +459,7 @@ async function generate() {
 function present() {
   const { w, h } = state.model
   state.hover = state.pinned = -1
-  state.filter = null
+  state.filters.clear()
   $('#export').disabled = false
   $('#generate').innerHTML = icon('sparkles') + '生成预览'
   $('#dimensions').textContent = w + ' × ' + h + ' 格'
@@ -493,31 +492,62 @@ const sorted = (m) =>
   [...m.counts].sort(
     ([a, x], [b, y]) => Number(typeof a === 'string') - Number(typeof b === 'string') || y - x,
   )
+const materialButtons = new Map()
 function materials() {
   const entries = sorted(state.model)
-  $('#summary').textContent = '共 ' + entries.length + ' 种材料'
+  materialButtons.clear()
   $('#list').replaceChildren()
   for (const [key, count] of entries) {
     const b = document.createElement('button')
     const road = typeof key === 'number'
     const name = road ? tiles[key].name : key
     b.innerHTML = swatch(key) + (road ? '<b>' + code(key) + '</b>' : '') + name + '<em>× ' + count + '</em>'
-    b.setAttribute('aria-pressed', key === state.filter)
-    b.onclick = () => filterBy(key === state.filter ? null : key)
+    materialButtons.set(key, b)
+    b.onclick = () => {
+      if (!state.filters.delete(key)) {
+        state.filters.add(key)
+        if (!road) state.prints = true
+      }
+      syncMaterials()
+      reraster()
+    }
     $('#list').append(b)
   }
-  $('#unfilter').hidden = state.filter === null
-  if (state.filter !== null) $('#unfilter span').textContent = tiles[state.filter]?.name || state.filter
+  syncMaterials()
 }
-function filterBy(key) {
+function syncMaterials() {
+  const selected = state.filters
+  const names = []
+  let tile = false, stamp = false
+  for (const [key, button] of materialButtons) {
+    const active = selected.has(key)
+    button.setAttribute('aria-pressed', active)
+    if (!active) continue
+    if (typeof key === 'number') tile = true
+    else stamp = true
+    names.push(tiles[key]?.name || key)
+  }
+  // A mixed selection needs both symbols at once, just like the combined PNG.
+  $('#combined').hidden = !(tile && stamp)
+  if (tile && stamp) state.step = 'all'
+  else if (tile || stamp) state.step = tile ? 'tile' : 'stamp'
+  else if (state.step === 'all') state.step = 'tile'
+
+  const count = selected.size
+  $('#summary').textContent = count
+    ? '已选 ' + count + ' / ' + materialButtons.size + ' 种'
+    : '共 ' + materialButtons.size + ' 种材料'
+  $('#clearMaterials').hidden = $('#unfilter').hidden = !count
+  $('#unfilter span').textContent = count === 1 ? names[0] : '已选 ' + count + ' 种材料'
+  $('#unfilter').title = names.join('、') + '（点击清空高亮）'
+}
+function clearMaterials() {
   if (!state.model) return
-  if (typeof key === 'string') state.prints = true
-  if (state.plan && key !== null) state.step = typeof key === 'number' ? 'tile' : 'stamp'
-  state.filter = key
-  materials()
+  state.filters.clear()
+  syncMaterials()
   reraster()
 }
-$('#unfilter').onclick = () => filterBy(null)
+$('#unfilter').onclick = $('#clearMaterials').onclick = clearMaterials
 function showCell() {
   const i = state.pinned >= 0 ? state.pinned : state.hover
   const m = state.model
@@ -528,7 +558,9 @@ function showCell() {
       (state.plan
         ? state.step === 'tile'
           ? '从左上角开始，按字母铺地砖'
-          : '对照线条形状和朝向添加印花'
+          : state.step === 'stamp'
+            ? '对照线条形状和朝向添加印花'
+            : '字母表示地砖，线条表示印花'
         : '点击格子查看详情')
     return
   }
@@ -545,7 +577,9 @@ function reraster() {
   if (!state.model) return
   $$('[data-step]').forEach((b) => {
     b.setAttribute('aria-pressed', b.dataset.step === state.step)
-    b.disabled = b.dataset.step === 'tile' ? !state.model.roads : !state.model.prints
+    b.disabled =
+      (b.dataset.step === 'tile' && !state.model.roads) ||
+      (b.dataset.step === 'stamp' && !state.model.prints)
   })
   $('#lighting').parentNode.hidden = state.plan
   $$('[data-light]').forEach((b) => {
@@ -555,7 +589,7 @@ function reraster() {
   })
   $('#prints').checked = state.prints
   $('#prints').disabled = !state.model.prints
-  raster = Drawing.raster(state.model, state.plan, state.filter, state.step, state)
+  raster = Drawing.raster(state.model, state.plan, state.filters, state.step, state)
   draw()
 }
 function updateView() {
@@ -577,8 +611,6 @@ $$('[data-view]').forEach(
   (b) =>
     (b.onclick = () => {
       state.plan = b.dataset.view === 'plan'
-      if (state.plan && state.filter !== null)
-        state.step = typeof state.filter === 'number' ? 'tile' : 'stamp'
       updateView()
     }),
 )
@@ -586,7 +618,7 @@ $$('[data-step]').forEach(
   (b) =>
     (b.onclick = () => {
       state.step = b.dataset.step
-      filterBy(null)
+      reraster()
     }),
 )
 $$('[data-angle]').forEach(
@@ -732,7 +764,7 @@ document.addEventListener('keydown', (e) => {
   else if ($('#viewer').classList.contains('expanded')) $('#expand').click()
   else {
     state.pinned = -1
-    filterBy(null)
+    clearMaterials()
   }
 })
 

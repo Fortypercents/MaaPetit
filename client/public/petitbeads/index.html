@@ -146,6 +146,7 @@
           <div id="steps" class="tabs" hidden>
             <button data-step="tile">① 铺地砖</button>
             <button data-step="stamp">② 加印花</button>
+            <button id="combined" data-step="all" hidden>叠加</button>
           </div>
           <button id="expand" title="展开画布" aria-label="展开画布"><i data-i="expand"></i></button>
         </div>
@@ -157,7 +158,7 @@
             <button id="plus" title="放大"><i data-i="plus"></i></button>
             <button id="fit" title="适应画布" aria-label="适应画布"><i data-i="fit"></i></button>
           </div>
-          <button id="unfilter" hidden><span></span><i data-i="close"></i></button>
+          <button id="unfilter" aria-label="清空材料高亮" hidden><span></span><i data-i="close"></i></button>
         </div>
         <div class="status">
           <span><i data-i="size"></i><b id="dimensions"></b></span>
@@ -169,9 +170,10 @@
       <section id="materials" class="panel">
         <div class="row">
           <h2><i data-i="box"></i>材料清单</h2>
-          <span id="summary"></span>
+          <span id="summary" aria-live="polite"></span>
           <div class="spacer"></div>
-          <span class="muted">点击材料高亮对应位置</span>
+          <span class="muted">可多选材料，再次点击取消</span>
+          <button id="clearMaterials" class="text" hidden>清空高亮</button>
         </div>
         <div id="list"></div>
       </section>
@@ -200,7 +202,7 @@
         </li>
         <li>
           <b>按材料分批铺设</b
-          >点击清单高亮一种材料。滚轮缩放，拖动画布移动。可导出带图例的施工图纸或包含每格行列与方向的 CSV。
+          >依次点击多种材料，同时高亮对应格子。再点一次取消该材料，点「清空高亮」恢复全图。地砖和印花混选时，可在施工图纸中叠加或分层查看。滚轮缩放，拖动画布移动。可导出带图例的施工图纸或包含每格行列与方向的 CSV。
         </li>
       </ol>
       <p class="note">

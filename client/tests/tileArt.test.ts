@@ -61,6 +61,42 @@ describe('embedded PetitBeads planner', () => {
     }
   });
 
+  it('highlights the union of selected tiles and stamps across orientations and layers', () => {
+    const masked: number[] = [];
+    const context = {
+      fillStyle: '',
+      fillRect(x: number, _y: number, width: number) {
+        if (this.fillStyle === '#f2f7f2d9') masked.push(x / width);
+      },
+      fillText() {}, save() {}, translate() {}, scale() {}, beginPath() {},
+      moveTo() {}, lineTo() {}, stroke() {}, restore() {},
+    };
+    const document = { createElement: () => ({ getContext: () => context }) };
+    const code = ['engine.js', 'render.js'].map(read).join('\n');
+    const { raster } = runInNewContext(code + '\nDrawing', { document });
+    const model = { w: 5, h: 1, cells: [
+      { tile: 0, stamp: -1 }, { tile: 1, stamp: -1 }, { tile: 2, stamp: 0 },
+      { tile: 0, stamp: 1 }, { tile: 2, stamp: -1 },
+    ] };
+    const selected = new Set<string | number>();
+    const dimmed = (layer = 'all') => {
+      masked.length = 0;
+      raster(model, true, selected, layer);
+      return masked;
+    };
+    expect(dimmed()).toEqual([]);
+    selected.add(0).add(1);
+    expect(dimmed()).toEqual([2, 4]);
+    selected.add('绿茵直线印花');
+    expect(dimmed()).toEqual([4]);
+    expect(dimmed('tile')).toEqual([2, 4]);
+    expect(dimmed('stamp')).toEqual([0, 1, 4]);
+    selected.delete(0);
+    expect(dimmed()).toEqual([0, 4]);
+    selected.clear();
+    expect(dimmed()).toEqual([]);
+  });
+
   it('prepares each ground texture once within its original dimensions', async () => {
     const crops: number[][] = [];
     const context = {

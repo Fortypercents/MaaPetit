@@ -758,6 +758,12 @@ body:has(.expanded) {
   color: var(--sub);
   font-size: 13px;
 }
+#materials .row {
+  flex-wrap: wrap;
+}
+#clearMaterials {
+  color: var(--accent);
+}
 #summary {
   border-left: 1px solid var(--line);
   padding-left: 14px;

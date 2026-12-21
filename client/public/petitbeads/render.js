@@ -77,10 +77,7 @@ const Drawing = (() => {
       }
     }
   }
-  function matches(c, filter) {
-    return filter === null || c.tile === filter || stamps[c.stamp]?.name === filter
-  }
-  function raster(model, plan, filter = null, layer = 'all', { lighting = 'sun', prints = true } = {}) {
+  function raster(model, plan, filters = null, layer = 'all', { lighting = 'sun', prints = true } = {}) {
     const { w, h, cells } = model
     const s = Math.min(plan ? 56 : 40, Math.floor(4800 / Math.max(w, h)))
     const out = canvas(w * s, h * s),
@@ -123,11 +120,18 @@ const Drawing = (() => {
       }
     }
     if (!plan) Terrain.light(ctx, lighting)
-    if (filter !== null) {
-      ctx.fillStyle = '#f2f7f2d9'
-      cells.forEach((c, i) => {
-        if (!matches(c, filter)) ctx.fillRect((i % w) * s, Math.floor(i / w) * s, s, s)
-      })
+    if (filters?.size) {
+      // Layer switches temporarily hide selections without removing them.
+      const showTiles = !plan || layer !== 'stamp'
+      const showStamps = plan ? layer !== 'tile' : prints
+      const visible = new Set([...filters].filter((key) => typeof key === 'number' ? showTiles : showStamps))
+      if (visible.size) {
+        ctx.fillStyle = '#f2f7f2d9'
+        cells.forEach((c, i) => {
+          if (visible.has(c.tile) || visible.has(stamps[c.stamp]?.name)) return
+          ctx.fillRect((i % w) * s, Math.floor(i / w) * s, s, s)
+        })
+      }
     }
     return out
   }
