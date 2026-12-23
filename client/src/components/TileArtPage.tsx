@@ -63,7 +63,7 @@ export default function TileArtPage({ open }: { open: boolean }) {
 
   function buildPreview(image: Source, next: Settings) {
     if (!validSide(next.w) || !validSide(next.h)) {
-      toast.error(t('areaTip'));
+      toast.error(t('invalidSide'));
       return;
     }
     try { return generate(image, next); }

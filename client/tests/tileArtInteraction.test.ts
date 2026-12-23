@@ -118,7 +118,7 @@ describe('design source changes', () => {
     await renderPage();
     await React.act(async () => { panel().change({ w: 160, h: 7.5, mode: 'stamp', base: 6 }); });
     await React.act(async () => { panel().preview(panel().settings); });
-    expect(toast.error).toHaveBeenCalledWith('areaTip');
+    expect(toast.error).toHaveBeenCalledWith('invalidSide');
     expect(generate).toHaveBeenCalledTimes(1);
     expect(panel().dirty).toBe(true);
     vi.mocked(importDesign).mockResolvedValueOnce(sheet).mockResolvedValueOnce(sheet);

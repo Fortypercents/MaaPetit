@@ -48,7 +48,7 @@ export function SettingsPanel({ files, source, settings, dirty, change, preview,
     if (source?.kind !== 'image') return;
     const { width, height } = source.image;
     const fixed = keepWidth ? w : h;
-    if (!Number.isInteger(fixed)) return toast.error(t('areaTip'));
+    if (!Number.isInteger(fixed)) return toast.error(t('invalidSide'));
     const n = Beads.proportionalSize(fixed, keepWidth ? width : height, keepWidth ? height : width);
     if (n > 160) return toast.error(t('overflow', { n }));
     preview(keepWidth ? { ...settings, h: n } : { ...settings, w: n });
@@ -58,9 +58,8 @@ export function SettingsPanel({ files, source, settings, dirty, change, preview,
     <section ref={files.zone} className="space-y-2">
       <div className="flex items-center justify-between gap-1 min-h-8">
         <h2 className="mp-card-title">{t(csv ? 'thumb' : 'source')}</h2>
-        {source?.kind === 'example'
-          ? <span className="text-body text-text-muted">{t('sample')}</span>
-          : <Button size="sm" onClick={() => files.receive()}>{t('restore')}</Button>}
+        {source?.kind !== 'example' &&
+          <Button size="sm" onClick={() => files.receive()}>{t('restore')}</Button>}
       </div>
       <input hidden ref={files.input} type="file" onChange={e => {
         const file = e.target.files?.[0];
@@ -79,7 +78,7 @@ export function SettingsPanel({ files, source, settings, dirty, change, preview,
       </div>
       {(source?.name || !files.admin) && <p className="truncate text-body text-text-secondary"
         data-mp-tooltip={source?.name || undefined}>{source?.name || t('drop')}</p>}
-      {files.admin && <p className="text-body text-text-secondary">{t('admin')}</p>}
+      {files.admin && <p className="text-caption text-text-muted">* {t('admin')}</p>}
     </section>
     {csv ? <p className="text-reading text-text-secondary">{t('loaded')}</p> :
       <section className="space-y-3 border-t border-border pt-3">
