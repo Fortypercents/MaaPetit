@@ -18,6 +18,10 @@ import './tileArt/layout.css';
 
 type Design = { source?: Source; model?: Model; settings: Settings; dirty: boolean };
 
+function validSide(value: number) {
+  return Number.isInteger(value) && value >= 1 && value <= 160;
+}
+
 export default function TileArtPage({ open }: { open: boolean }) {
   const { t } = useTranslation(undefined, { keyPrefix: 'tileArt' });
   const [{ source, model, settings, dirty }, setDesign] = useState<Design>({ settings: defaults, dirty: false });
@@ -35,8 +39,18 @@ export default function TileArtPage({ open }: { open: boolean }) {
     const next = data.model ?? buildPreview(data.source, settings);
     if (!next) return;
     setDialog(current => current === 'picker' ? undefined : current);
-    if (data.model) setPlan(false);
-    present(data.source, next, settings);
+    if (data.model) {
+      setPlan(false);
+      // CSV hides the size controls. Keep valid image edits, but never hide
+      // an invalid dimension that would block returning to an image.
+      present(data.source, next, {
+        ...settings,
+        w: validSide(settings.w) ? settings.w : model?.w ?? defaults.w,
+        h: validSide(settings.h) ? settings.h : model?.h ?? defaults.h,
+      });
+    } else {
+      present(data.source, next, settings);
+    }
   });
 
   function present(image: Source, next: Model, options: Settings) {
@@ -48,7 +62,7 @@ export default function TileArtPage({ open }: { open: boolean }) {
   }
 
   function buildPreview(image: Source, next: Settings) {
-    if (![next.w, next.h].every(n => Number.isInteger(n) && n >= 1 && n <= 160)) {
+    if (!validSide(next.w) || !validSide(next.h)) {
       toast.error(t('areaTip'));
       return;
     }

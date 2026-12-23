@@ -91,6 +91,47 @@ afterEach(async () => {
 });
 
 describe('design source changes', () => {
+  it.each(['image', 'example'] as const)('can leave CSV for %s after a fractional width edit', async kind => {
+    vi.mocked(generate).mockReturnValueOnce({ ...model, mode: 'both', w: 55, h: 55 });
+    await renderPage();
+    await React.act(async () => { panel().change({ w: 4.5, h: 37, ids: [1, 6] }); });
+    expect(panel().dirty).toBe(true);
+    vi.mocked(importDesign).mockResolvedValueOnce(sheet);
+    await React.act(async () => { await panel().files.receive(new File([csv], 'old.csv')); });
+    expect(viewer().model).toBe(model);
+    expect(panel().dirty).toBe(false);
+
+    const next = kind === 'image' ? { ...example, kind, name: 'new.png' } : example;
+    vi.mocked(importDesign).mockResolvedValueOnce({ source: next });
+    await React.act(async () => {
+      await panel().files.receive(kind === 'image' ? new File([], next.name) : undefined);
+    });
+    expect(panel().source).toBe(next);
+    expect(panel().settings).toMatchObject({ w: 55, h: 37, ids: [1, 6] });
+    expect(generate).toHaveBeenLastCalledWith(next, panel().settings);
+    expect(panel().dirty).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('recovers the previous preview height without changing valid edits or accepting invalid previews', async () => {
+    vi.mocked(generate).mockReturnValueOnce({ ...model, mode: 'both', w: 41, h: 29 });
+    await renderPage();
+    await React.act(async () => { panel().change({ w: 160, h: 7.5, mode: 'stamp', base: 6 }); });
+    await React.act(async () => { panel().preview(panel().settings); });
+    expect(toast.error).toHaveBeenCalledWith('areaTip');
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(panel().dirty).toBe(true);
+    vi.mocked(importDesign).mockResolvedValueOnce(sheet).mockResolvedValueOnce(sheet);
+    for (let i = 0; i < 2; i++) {
+      await React.act(async () => { await panel().files.receive(new File([csv], 'old.csv')); });
+      expect(viewer().model).toBe(model);
+    }
+    await React.act(async () => { await panel().files.receive(); });
+    expect(panel().source).toBe(example);
+    expect(panel().settings).toMatchObject({ w: 160, h: 29, mode: 'stamp', base: 6 });
+    expect(panel().dirty).toBe(false);
+  });
+
   it('invalidates a picker opened while a CSV import was in flight', async () => {
     await renderPage();
     const pending = deferred<typeof sheet>();
