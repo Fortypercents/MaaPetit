@@ -1,6 +1,6 @@
 .tile-art-workspace {
   display: grid;
-  grid-template-columns: minmax(18.5rem, 24%) minmax(0, 1fr);
+  grid-template-columns: minmax(min(18.5rem, 50%), 24%) minmax(0, 1fr);
   gap: 1rem;
   width: 100%;
   padding: 0 var(--mp-page-gutter) 1.5rem;

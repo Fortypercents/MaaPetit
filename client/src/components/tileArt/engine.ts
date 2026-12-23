@@ -1,9 +1,6 @@
 export type Mode = 'tile' | 'stamp' | 'both'
-// Identifiers are independent of the translated labels and the legacy CSV vocabulary.
-const csvStampNames = {
-  line: '绿茵直线印花', tee: '绿茵连接印花', cross: '绿茵交叉印花', corner: '绿茵倒角印花', arc: '绿茵弧线印花',
-} as const
-export type Material = number | keyof typeof csvStampNames
+export type StampType = 'line' | 'tee' | 'cross' | 'corner' | 'arc'
+export type Material = number | StampType
 export type Settings = { w: number; h: number; mode: Mode; ids: number[]; base: number }
 export type Cell = { tile: number; stamp: number }
 type Sample = Cell & { l: number; inside: boolean }
@@ -224,6 +221,10 @@ export const Beads = (() => {
       }
     }
     return { w, h, mode, cells, counts, roads, prints }
+  }
+  // Fixed legacy CSV vocabulary. Display labels are translated independently.
+  const csvStampNames: Record<StampType, string> = {
+    line: '绿茵直线印花', tee: '绿茵连接印花', cross: '绿茵交叉印花', corner: '绿茵倒角印花', arc: '绿茵弧线印花',
   }
   function direction(p: { mask: number }) {
     return p ? [...'上右下左'].filter((_, j) => p.mask & (1 << j)).join('') : ''

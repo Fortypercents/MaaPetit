@@ -16,12 +16,11 @@ import { Viewer } from './tileArt/Viewer';
 import { modalOpen, useDesignFiles } from './tileArt/useDesignFiles';
 import './tileArt/layout.css';
 
+type Design = { source?: Source; model?: Model; settings: Settings; dirty: boolean };
+
 export default function TileArtPage({ open }: { open: boolean }) {
   const { t } = useTranslation(undefined, { keyPrefix: 'tileArt' });
-  const [source, setSource] = useState<Source>();
-  const [settings, setSettings] = useState(defaults);
-  const [model, setModel] = useState<Model>();
-  const [dirty, setDirty] = useState(false);
+  const [{ source, model, settings, dirty }, setDesign] = useState<Design>({ settings: defaults, dirty: false });
   const [plan, setPlan] = useState(false);
   const [step, setStep] = useState<Layer>('tile');
   const [appearance, setAppearance] = useState<Appearance>({ lighting: 'sun', angle: false, prints: true });
@@ -32,43 +31,51 @@ export default function TileArtPage({ open }: { open: boolean }) {
   const [saving, setSaving] = useState(false);
   const viewer = useRef<HTMLElement>(null);
   const files = useDesignFiles(open && !dialog && !expanded, data => {
-    setSource(data.source);
-    if (data.model) { setPlan(false); present(data.model); }
-    else preview(settings, data.source, false);
+    // Commit a replacement only once the new source has a usable model.
+    const next = data.model ?? buildPreview(data.source, settings);
+    if (!next) return;
+    setDialog(current => current === 'picker' ? undefined : current);
+    if (data.model) setPlan(false);
+    present(data.source, next, settings);
   });
 
-  function present(next: Model) {
-    setModel(next);
-    setDirty(false);
+  function present(image: Source, next: Model, options: Settings) {
+    setDesign({ source: image, model: next, settings: options, dirty: false });
     setStep(next.roads ? 'tile' : 'stamp');
     setFilters(new Set());
     setAppearance(a => ({ ...a, prints: true }));
     if (!next.counts.size) toast.info(t('empty'));
   }
 
-  function preview(next: Settings, image = source, reveal = true) {
-    if (!image || image.kind === 'csv') return;
-    setSettings(next);
-    setDirty(true);
+  function buildPreview(image: Source, next: Settings) {
     if (![next.w, next.h].every(n => Number.isInteger(n) && n >= 1 && n <= 160)) {
       toast.error(t('areaTip'));
       return;
     }
-    try {
-      present(generate(image, next));
-      if (reveal) requestAnimationFrame(() => {
-        const panel = viewer.current;
-        const controls = panel?.previousElementSibling;
-        if (panel && controls && panel.getBoundingClientRect().top >= controls.getBoundingClientRect().bottom) {
-          panel.scrollIntoView({ block: 'center' });
-        }
-      });
-    } catch { toast.error(t('error')); }
+    try { return generate(image, next); }
+    catch { toast.error(t('error')); }
+  }
+
+  function preview(next: Settings) {
+    if (!source || source.kind === 'csv') return;
+    const result = buildPreview(source, next);
+    if (!result) { change(next); return; }
+    present(source, result, next);
+    requestAnimationFrame(() => {
+      const panel = viewer.current;
+      const controls = panel?.previousElementSibling;
+      if (panel && controls && panel.getBoundingClientRect().top >= controls.getBoundingClientRect().bottom) {
+        panel.scrollIntoView({ block: 'center' });
+      }
+    });
   }
 
   function change(patch: Partial<Settings>) {
-    setSettings(old => ({ ...old, ...patch }));
-    setDirty(true);
+    // A picker opened during an import can only edit its original image.
+    setDesign(current => {
+      if (current.source !== source || current.source?.kind === 'csv') return current;
+      return { ...current, settings: { ...current.settings, ...patch }, dirty: true };
+    });
   }
 
   function select(next: Set<Material>) {
@@ -119,7 +126,7 @@ export default function TileArtPage({ open }: { open: boolean }) {
       </>} />
       <div className="tile-art-workspace">
         <SettingsPanel files={files} settings={settings} dirty={dirty} source={source}
-          change={change} preview={next => preview(next)} pick={() => setDialog('picker')}
+          change={change} preview={preview} pick={() => setDialog('picker')}
           reset={() => preview(defaults)} />
         {model && <Viewer ref={viewer} model={model} dirty={dirty} plan={plan} setPlan={setPlan} step={step} setStep={setStep}
           filters={filters} clear={clear} appearance={appearance} change={setAppearance}

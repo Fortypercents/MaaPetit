@@ -144,11 +144,12 @@ export function Board({ model, dirty, plan, grid, step, appearance, filters, cle
           const i = Math.max(0, pinned), w = model.w;
           const shift: Record<string, number> = {
             ArrowRight: i % w === w - 1 ? 0 : 1, ArrowLeft: i % w ? -1 : 0,
-            ArrowUp: -w, ArrowDown: w,
+            ArrowUp: i < w ? 0 : -w,
+            ArrowDown: i >= model.cells.length - w ? 0 : w,
           };
-          if (!(e.key in shift)) return;
+          if (typeof shift[e.key] !== 'number') return;
           e.preventDefault();
-          setPinned(pinned < 0 ? 0 : Beads.clamp(i + shift[e.key], 0, model.cells.length - 1));
+          setPinned(pinned < 0 ? 0 : i + shift[e.key]);
         }} />
       {!!filters.size && <div className="absolute top-2 left-2 mp-surface">
         <Button size="sm" tooltip={names.join(' · ')} icon={<X className="size-4" />} ariaLabel={t('clear')} onClick={clear}>

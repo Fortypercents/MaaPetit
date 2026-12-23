@@ -23,12 +23,12 @@ export function useDesignFiles(active: boolean, onLoad: (data: Incoming) => void
 
   const loaded = useRef(onLoad);
   useLayoutEffect(() => { loaded.current = onLoad; }, [onLoad]);
-  const receive = useCallback(async (pending?: File | Promise<File | null>) => {
+  const receive = useCallback(async (pending?: File | Promise<File>) => {
     const id = ++serial.current;
     let csv = false;
     try {
       const file = await pending;
-      if (id !== serial.current || file === null) return;
+      if (id !== serial.current) return;
       csv = !!file && /\.csv$/i.test(file.name);
       const data = await importDesign(file);
       if (id === serial.current) loaded.current(data);
@@ -107,9 +107,16 @@ export function useDesignFiles(active: boolean, onLoad: (data: Incoming) => void
       input.current.click();
       return;
     }
+    // Cancelling a picker must not invalidate a pending example or file.
+    // A newer import (or unmount) takes precedence over a late picker result.
+    const atOpen = serial.current;
     setPicking(true);
-    try { await receive(pickDrawing(kind)); }
-    finally { setPicking(false); }
+    try {
+      const file = await pickDrawing(kind);
+      if (file && atOpen === serial.current) await receive(file);
+    } catch {
+      if (atOpen === serial.current) toast.error(t(kind === 'csv' ? 'badCsv' : 'invalid'));
+    } finally { setPicking(false); }
   }
   return { input, zone, dragging, picking, admin, choose, receive };
 }
